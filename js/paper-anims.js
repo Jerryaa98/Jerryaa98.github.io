@@ -285,6 +285,99 @@
     }
   };
 
+  /* 5. SumReason: one video, summarised five ways. The amber baseline is the standard,
+        query-free summary. Each query, shown by its reasoning type (eye: direct visual, clock:
+        temporal, masks: high-level semantic, book: external knowledge), moves the picks of all
+        five annotators to other moments of the video. They agree with each other, but only
+        partly with the standard summary; the bar on the right is that overlap (F1). */
+  function pill(ctx, x, y, w, h) { var r = h / 2; ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2); ctx.lineTo(x + r, y + h); ctx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5); ctx.closePath(); }
+  function queryIcon(ctx, kind, x, y, col) {
+    ctx.save(); ctx.translate(x, y); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 0.8;
+    if (kind === 'none') { ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, TAU); ctx.stroke(); line(ctx, -1.8, 1.8, 1.8, -1.8, col, 0.8); }
+    else if (kind === 'eye') { ctx.beginPath(); ctx.ellipse(0, 0, 3.2, 1.9, 0, 0, TAU); ctx.stroke(); dot(ctx, 0, 0, 1, col); }
+    else if (kind === 'clock') { ctx.beginPath(); ctx.arc(0, 0, 2.7, 0, TAU); ctx.stroke(); line(ctx, 0, 0, 0, -1.8, col, 0.8); line(ctx, 0, 0, 1.4, 0, col, 0.8); }
+    else if (kind === 'masks') { ctx.beginPath(); ctx.arc(-0.9, -0.3, 2, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(1.3, 0.6, 2, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.arc(-0.9, -0.1, 1, 0.3, Math.PI - 0.3); ctx.stroke(); }
+    else if (kind === 'book') { ctx.beginPath(); ctx.moveTo(0, -1.3); ctx.lineTo(-3, -2.1); ctx.lineTo(-3, 1.6); ctx.lineTo(0, 2.3); ctx.lineTo(3, 1.6); ctx.lineTo(3, -2.1); ctx.closePath(); ctx.stroke(); line(ctx, 0, -1.3, 0, 2.3, col, 0.8); }
+    ctx.restore();
+  }
+  A.sumreason = {
+    period: 11.2, still: 8.2, fade: 1,
+    init: function (r) {
+      var F = 24, states = [
+        { col: P.amber, icon: 'none', segs: [[3, 3], [12, 2], [19, 3]], text: [5] },            // standard
+        { col: P.coral, icon: 'eye', segs: [[4, 2], [13, 2], [22, 2]], text: [7, 4] },           // direct visual
+        { col: P.magenta, icon: 'clock', segs: [[7, 2], [15, 3]], text: [5, 6] },               // temporal
+        { col: P.violet, icon: 'masks', segs: [[0, 3], [9, 2], [20, 2]], text: [8, 3] },         // high-level semantic
+        { col: P.red, icon: 'book', segs: [[16, 4]], text: [6, 5] }                             // external knowledge
+      ], t = 0;
+      function frags(segs) { var f = {}; segs.forEach(function (sg) { for (var i = 0; i < sg[1]; i++) f[sg[0] + i] = 1; }); return f; }
+      var std = frags(states[0].segs), nStd = Object.keys(std).length;
+      states.forEach(function (st, k) {
+        st.t0 = t; t += k === 0 ? 2.4 : 2.2;
+        var mine = frags(st.segs), n = Object.keys(mine).length, both = Object.keys(mine).filter(function (f) { return std[f]; }).length;
+        st.overlap = 2 * both / (n + nStd);
+        st.rows = [];
+        for (var row = 0; row < 5; row++) st.rows.push(st.segs.map(function (sg) {   // annotators agree, give or take a fragment
+          var a = clamp(sg[0] + (r() < 0.3 ? (r() < 0.5 ? -1 : 1) : 0), 0, F - 1), len = clamp(sg[1] + (r() < 0.25 ? (r() < 0.5 ? -1 : 1) : 0), 1, F - a);
+          return r() < 0.07 ? null : [a, len];
+        }).filter(Boolean));
+      });
+      var thumbs = [], i;
+      for (i = 0; i < 12; i++) thumbs.push({ bx: 0.2 + r() * 0.6, by: 0.2 + r() * 0.4, shade: r() });
+      return { F: F, x0: 8, fw: 6, states: states, thumbs: thumbs, std: std };
+    },
+    draw: function (ctx, s, t, dt, u, T) {
+      var S = s.states, n = S.length, k = 0, i, j, row;
+      for (i = 0; i < n; i++) if (t >= S[i].t0) k = i;
+      var cur = S[k], prev = S[(k + n - 1) % n], since = t - cur.t0, x0 = s.x0, fw = s.fw, out = 1 - ease(since / 0.35), into = ease((since - 0.1) / 0.4);
+      function kept(st, f) { return st.segs.some(function (sg) { return f >= sg[0] && f < sg[0] + sg[1]; }); }
+      // the video: twelve frames, each two fragments long; the ones this summary keeps light up
+      for (i = 0; i < 12; i++) {
+        var th = s.thumbs[i], tx = x0 + i * 12, ty = 5, tw = 11.2, thh = 15;
+        var on = (kept(cur, 2 * i) || kept(cur, 2 * i + 1)) ? into : 0, was = (kept(prev, 2 * i) || kept(prev, 2 * i + 1)) ? out : 0;
+        ctx.fillStyle = hexa('#2a1f33', 1); ctx.fillRect(tx, ty, tw, thh);
+        ctx.fillStyle = hexa(P.amber, 0.07 + 0.07 * th.shade); ctx.fillRect(tx, ty + thh * 0.62, tw, thh * 0.38);
+        dot(ctx, tx + th.bx * tw, ty + th.by * thh, 0.9, hexa(P.cream, 0.75));
+        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = hexa(P.dim, 0.25); ctx.strokeRect(tx + 0.35, ty + 0.35, tw - 0.7, thh - 0.7);
+        if (was > 0.01) { ctx.strokeStyle = hexa(prev.col, 0.9 * was); ctx.lineWidth = 1; ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, thh - 1); }
+        if (on > 0.01) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, tx + tw / 2, ty + thh / 2, 9, cur.col, 0.35 * on); ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = hexa(cur.col, 0.95 * on); ctx.lineWidth = 1; ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, thh - 1); }
+      }
+      var ph = x0 + ((T * 0.3) % 1) * 144;   // play head
+      ctx.globalCompositeOperation = 'lighter'; glow(ctx, ph, 12.5, 5, P.cream, 0.35); ctx.globalCompositeOperation = 'source-over';
+      line(ctx, ph, 3.5, ph, 21.5, hexa(P.cream, 0.7), 0.7);
+      // the query: reasoning-type icon and a line of text
+      [[prev, out], [cur, into]].forEach(function (pair) {
+        var st = pair[0], a = pair[1]; if (a <= 0.01) return;
+        ctx.globalAlpha = a;
+        pill(ctx, x0, 28, 34, 11); ctx.fillStyle = hexa(st.col, 0.16); ctx.fill(); ctx.strokeStyle = hexa(st.col, 0.85); ctx.lineWidth = 0.8; ctx.stroke();
+        queryIcon(ctx, st.icon, x0 + 6.5, 33.5, st.col);
+        ctx.fillStyle = hexa(P.cream, st.icon === 'none' ? 0.35 : 0.8);
+        var bx = x0 + 12; st.text.forEach(function (w2) { ctx.fillRect(bx, 32.7, w2, 1.6); bx += w2 + 1.5; });
+        ctx.globalAlpha = 1;
+      });
+      // overlap with the standard summary
+      var ov = lerp(prev.overlap, cur.overlap, ease(since / 0.6)), bx0 = 118, bw = 34;
+      line(ctx, x0 + 37, 33.5, bx0 - 4, 33.5, hexa(P.dim, 0.2), 0.6, [1.5, 2]);
+      pill(ctx, bx0, 31.5, bw, 4); ctx.fillStyle = hexa(P.dim, 0.18); ctx.fill();
+      if (ov > 0.02) { pill(ctx, bx0, 31.5, Math.max(4, bw * ov), 4); ctx.fillStyle = hexa(P.amber, 0.85); ctx.fill(); }
+      // consensus band behind the annotators' picks
+      cur.segs.forEach(function (sg) { ctx.fillStyle = hexa(cur.col, 0.09 * into); ctx.fillRect(x0 + sg[0] * fw - 0.5, 43.5, sg[1] * fw + 1, 39); });
+      // five annotators
+      for (row = 0; row < 5; row++) {
+        var y = 45 + row * 7.5;
+        ctx.fillStyle = hexa(P.dim, 0.07); ctx.fillRect(x0, y, s.F * fw, 4.5);
+        prev.rows[row].forEach(function (sg) { if (out <= 0.01) return; var w2 = sg[1] * fw * out; ctx.fillStyle = hexa(prev.col, 0.85 * out); ctx.fillRect(x0 + sg[0] * fw + (sg[1] * fw - w2) / 2 + 0.3, y, Math.max(0, w2 - 0.6), 4.5); });
+        cur.rows[row].forEach(function (sg, jj) {
+          var g = ease((since - 0.1 - row * 0.05 - jj * 0.06) / 0.45); if (g <= 0.01) return;
+          var w2 = sg[1] * fw * g; ctx.fillStyle = hexa(cur.col, 0.9); ctx.fillRect(x0 + sg[0] * fw + (sg[1] * fw - w2) / 2 + 0.3, y, Math.max(0, w2 - 0.6), 4.5);
+        });
+      }
+      // the standard summary, marked on the fragment baseline
+      for (j = 0; j < s.F; j++) { ctx.fillStyle = s.std[j] ? hexa(P.amber, 0.9) : hexa(P.cream, 0.14); ctx.fillRect(x0 + j * fw + 0.4, 88, fw - 0.8, 2.2); }
+    }
+  };
+
   /* ---------- harness ---------- */
   var items = [], running = false, paused = false, staticMode = reduce || fixedT !== null;
   window.__animErrors = [];
